@@ -481,9 +481,11 @@ test("abonnees.json: openbaar is per abonnee, alleen true telt, een vreemde waar
 });
 
 test("de abonneelijst van deze repo: de openbare template staat alleen aan waar de eigenaar dat besloot", () => {
-  // Besloten door de eigenaar op 16-11-2026: alleen de eerste abonnee. Een nieuwe naam hier is een besluit.
-  const metOpenbaar = leesAbonneesMetKeuzes().filter((a) => a.openbaar).map((a) => a.org);
-  assert.deepEqual(metOpenbaar, [leesAbonneesMetKeuzes()[0].org]);
+  // Besloten door de eigenaar op 16-11-2026 (de eerste abonnee) en op 07-12-2026 (de tweede). Een
+  // nieuwe naam hier is een besluit.
+  const abonnees = leesAbonneesMetKeuzes();
+  const metOpenbaar = abonnees.filter((a) => a.openbaar).map((a) => a.org);
+  assert.deepEqual(metOpenbaar, [abonnees[0].org, abonnees[1].org]);
 });
 
 test("leveringVoor: met openbaar een derde repo; zonder precies de twee van versie 42", () => {
