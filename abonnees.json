@@ -8,7 +8,8 @@
     },
     {
       "org": "Richplant-BV",
-      "klant": "Richplant"
+      "klant": "Richplant",
+      "openbaar": true
     },
     {
       "org": "Together-2-Grow",
