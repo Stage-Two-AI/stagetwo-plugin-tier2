@@ -57,8 +57,9 @@ select repositories"); je bedrijf kan hem altijd zelf verwijderen. Die App kan a
 beheer-repo een nieuwe versie nodig, dan vraag je Stage Two erom; de owner geeft Stage Two
 daarvoor tijdelijk toegang tot de beheer-repo en haalt die daarna weer weg.
 Dat valt binnen het abonnement. Zeg je op, dan haalt Stage Two je bedrijf uit de lijst van
-abonnees en haalt het de App `stagetwo-levering` uit je organisatie. Meer staat op
-[stagetwo.nl/#aanbod](https://stagetwo.nl/#aanbod).
+abonnees en haalt het de App `stagetwo-levering` uit je organisatie. Wat het abonnement
+inhoudt en hoe opzeggen gaat, staat in de [algemene voorwaarden](https://stagetwo.nl/voorwaarden), artikel 21;
+bedrag en ingangsdatum staan in je offerte.
 
 Je hoeft geen programmeur te zijn om dit te gebruiken. De eerste keer loopt Stage Two het
 met je door; daarna merk je er weinig van, behalve dat je assistent af en toe iets uitlegt
@@ -481,6 +482,14 @@ PATH van elke sessie waarin de plugin aanstaat, ook bij klanten.
   app of in de werkmap. Claude leest ze stil mee bij de start van een klus; de hook leest
   niets voor. Bij "PR op klaar" vult Claude het kopje "Voor de architectuur" van het
   PR-sjabloon zelf in; de workflow in de beheer-repo zet dat na de merge in het logboek.
+- De hook kijkt bij een opdracht alleen naar wat er wordt uitgevoerd (uitgave 49): het woord
+  deploy in een commitbericht, de tekst van een pull request of een here-document houdt niets
+  meer tegen. Wat een shell in zo'n tekst toch uitvoert (`bash -c`, `eval`, `$(...)`), telt wel.
+- In een worktree van de Claude-app (`.claude/worktrees/<naam>/`) beoordeelt de hook een bestand
+  alsof het in de app zelf staat (uitgave 49): een eigen bestand mag, een templatebestand niet.
+- In de kopie van de template in de eigen organisatie weigert de hook elke wijziging (uitgave
+  49). Die repo staat er om apps bij te werken en wordt bij elke nieuwe versie overschreven;
+  bouwen gaat in de repo van de app. Het kenmerk is `# <projectnaam>` bovenaan `AGENTS.md`.
 - De hook geeft bij schrijven in `supabase/migrations/` de databaseroute mee als
   `additionalContext` (geen weigering, de gewone toestemmingsvraag blijft). Dat
   vervangt de vroegere skill databasewijziging.

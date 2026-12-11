@@ -25,12 +25,16 @@ import {
   beoordeelTool,
   beoordeelWerkmap,
   beschermdePaden,
+  binnenWorktree,
   isPrKoppeling,
   lexeer,
   meldingAndereApps,
   meldingWerkmap,
   schrijfdoelen,
   segmenten,
+  uitgevoerd,
+  MELDING_SJABLOON,
+  SJABLOON_REDEN,
   moetControleren,
   normaliseerPad,
   orgStempelNaam,
@@ -1183,4 +1187,152 @@ test("hook: een werkmap met een app met variant cloudflare-openbaar telt die app
   assert.match(uit.stdout, /je staat boven de apps: crm, intern en shop;/);
   const deny = draaiHook(pre(werkmap, "Edit", { file_path: join(werkmap, "shop", "workers/app.ts") }), { projectmap: werkmap });
   assert.equal(JSON.parse(deny.stdout).hookSpecificOutput.permissionDecision, "deny");
+});
+
+// ---------------------------------------------------------------- uitgave 49: alleen wat wordt uitgevoerd
+
+test("uitgave 49: een opdracht die alleen in een tekst staat, wordt niet geweigerd (#85)", () => {
+  for (const c of [
+    "cat > notitie.md <<'EOF'\nDraai nooit zelf `supabase functions deploy`.\nEOF\n",
+    'gh api repos/klant/app/pulls/3 -X PATCH -f body="Niet zelf wrangler deploy draaien, en geen pnpm dev."',
+    "gh api repos/klant/app/pulls/3 -X PATCH -f body='Draai nooit `wrangler deploy` of `git push origin main`.'",
+    'git commit -m "uitleg: wrangler deploy gaat via Actions"',
+    'echo "pnpm dev weigert, dat is geen storing"',
+    "grep -rn 'wrangler deploy' docs/",
+    "# wrangler deploy\nls",
+    'gh issue comment 4 --body "De preview start met vite"',
+  ]) {
+    assert.deepEqual(bash(c), TOE, c);
+  }
+});
+
+test("uitgave 49: wat een shell in een tekst toch uitvoert, telt wel mee", () => {
+  for (const c of [
+    'bash -c "wrangler deploy"',
+    "sh -lc 'cd app && wrangler deploy'",
+    "eval 'wrangler deploy --minify'",
+    "bash <<'EOF'\nwrangler deploy\nEOF\n",
+    'echo "klaar: $(wrangler deploy)"',
+    'echo "klaar: `wrangler deploy`"',
+    "echo klaar && wrangler deploy",
+    "(cd app; wrangler deploy)",
+    "X=1 npx wrangler deploy",
+  ]) {
+    geweigerd(bash(c), "Niet met de hand deployen");
+  }
+  // Een backslash ervoor: de shell voert het niet uit, dus de bewaker ook niet.
+  assert.deepEqual(bash('echo "in de tekst: \\`wrangler deploy\\` en \\$(wrangler deploy)"'), TOE);
+});
+
+test("uitgave 49: wrangler deployments leest alleen en mag (#118)", () => {
+  for (const c of ["npx wrangler deployments list", "wrangler deployments status", "pnpm exec wrangler deployments list --json"]) {
+    assert.deepEqual(bash(c), TOE, c);
+  }
+  geweigerd(bash("wrangler deploy"), "Niet met de hand deployen");
+  geweigerd(bash("wrangler deploy --minify"), "Niet met de hand deployen");
+});
+
+test("uitgave 49: uitgevoerd geeft per opdracht de woorden, met tekst als lege aanhaling", () => {
+  assert.deepEqual(uitgevoerd('git commit -m "een bericht" && git push'), ['git commit -m ""', "git push"]);
+  assert.deepEqual(uitgevoerd("cat <<'EOF' > a.md\npnpm dev\nEOF\nls"), ["cat", "ls"]);
+  assert.deepEqual(uitgevoerd('bash -c "pnpm dev"'), ["pnpm dev", 'bash -c ""']);
+  assert.deepEqual(uitgevoerd(null), []);
+});
+
+// ---------------------------------------------------------------- uitgave 49: worktree van de Claude-app
+
+test("uitgave 49: een pad in een worktree van de Claude-app telt als het pad in de app (#133)", () => {
+  assert.equal(binnenWorktree("src/a.tsx"), "src/a.tsx");
+  assert.equal(binnenWorktree(".claude/worktrees/tekst-ee1c0b/src/a.tsx"), "src/a.tsx");
+  assert.equal(binnenWorktree(".claude/worktrees/tekst-ee1c0b"), null);
+  assert.equal(binnenWorktree(".claude/worktrees"), null);
+  assert.equal(binnenWorktree(".claude/settings.json"), ".claude/settings.json");
+  assert.equal(binnenWorktree(null), null);
+
+  const wt = `${PROJECT}/.claude/worktrees/tekst-ee1c0b`;
+  // Een nieuw bestand van het project in de worktree mag, ook met een relatief pad.
+  assert.deepEqual(bewerk(`${wt}/src/features/x/x.tsx`), TOE);
+  assert.deepEqual(bewerk(".claude/worktrees/tekst-ee1c0b/README.md"), TOE);
+  // Een templatebestand in de worktree blijft beschermd, en de reden noemt het hele pad.
+  geweigerd(bewerk(`${wt}/scripts/dev.mjs`), ".claude/worktrees/tekst-ee1c0b/scripts/dev.mjs");
+  geweigerd(bewerk(`${wt}/.github/workflows/ci.yml`), "gedeelde Stage Two-template");
+  geweigerd(bewerk(`${wt}/.claude/settings.json`), "gedeelde Stage Two-template");
+  // Via Bash net zo, met de worktree als map waar de opdracht draait.
+  const inWt = (command) => beoordeelTool({ projectmap: PROJECT, manifest: MANIFEST, toolName: "Bash", toolInput: { command }, cwd: wt });
+  assert.deepEqual(inWt("echo x > src/a.ts"), TOE);
+  geweigerd(inWt("echo x > biome.json"), "biome.json");
+  assert.deepEqual(bash("rm -rf .claude/worktrees/oud"), TOE);
+});
+
+// ---------------------------------------------------------------- uitgave 49: de kopie van de template
+
+test("uitgave 49: in de kopie van de template wordt elke wijziging geweigerd (#134)", () => {
+  const inKopie = (toolName, toolInput, extra = {}) =>
+    beoordeelTool({ projectmap: PROJECT, manifest: MANIFEST, toolName, toolInput, sjabloon: true, ...extra });
+  geweigerd(inKopie("Write", { file_path: `${PROJECT}/src/features/nieuw/scherm.tsx` }), "geen app", "verder-werken");
+  geweigerd(inKopie("Edit", { file_path: "README.md" }), "geen app");
+  geweigerd(inKopie("Bash", { command: "echo x > src/a.ts" }), "geen app");
+  geweigerd(inKopie("Bash", { command: "git commit -m 'nieuw scherm'" }), "geen app");
+  geweigerd(inKopie("Bash", { command: `git -C ${PROJECT} commit -m x` }, { cwd: "/tmp" }), "geen app");
+  // Lezen, ophalen en buiten de repo schrijven mag gewoon.
+  for (const command of ["cat AGENTS.md", "git pull", "git log --oneline -5", "pnpm install", "echo x > /tmp/a.txt", "git -C /home/klant/intern commit -m x"]) {
+    assert.deepEqual(inKopie("Bash", { command }), TOE, command);
+  }
+  assert.deepEqual(inKopie("Write", { file_path: "/tmp/notitie.md" }), TOE);
+  // Bewust openlaten kan, zoals bij de templatebestanden.
+  assert.deepEqual(inKopie("Write", { file_path: "README.md" }, { env: { STACK_ALLOW_POLICY_EDIT: "1" } }), TOE);
+  assert.deepEqual(inKopie("Bash", { command: "STACK_ALLOW_POLICY_EDIT=1 sed -i s/a/b/ README.md" }), TOE);
+  // Zonder `sjabloon` (een gewone app) verandert er niets.
+  assert.deepEqual(bewerk("README.md"), TOE);
+  for (const tekst of [SJABLOON_REDEN, MELDING_SJABLOON]) {
+    assert.doesNotMatch(tekst, /\u2014/);
+    assert.doesNotMatch(tekst, /wacht|vraag Stage Two/i, "de klant hoeft op niemand te wachten");
+  }
+});
+
+function maakKopie(origin) {
+  const map = mkdtempSync(join(tmpdir(), "stack-hook-kopie-"));
+  mkdirSync(join(map, ".claude"), { recursive: true });
+  writeFileSync(join(map, ".claude", "stack-manifest.json"), JSON.stringify(MANIFEST));
+  writeFileSync(join(map, ".claude", "stack-version"), "9\n");
+  writeFileSync(join(map, "AGENTS.md"), "# <projectnaam>\n\nDit bestand geldt voor elke agent.\n");
+  spawnSync("git", ["init", "-q", map]);
+  if (origin) spawnSync("git", ["-C", map, "remote", "add", "origin", origin]);
+  return map;
+}
+
+test("uitgave 49: de hook herkent de kopie van de template bij een klant, en laat de bron van Stage Two met rust", () => {
+  const kopie = maakKopie("https://github.com/Klant-BV/app-template-tier2.git");
+  const start1 = draaiHook(start(kopie), { projectmap: kopie, data: mkdtempSync(join(tmpdir(), "stack-hook-data-")), opAfstand: 12 });
+  assert.match(start1.stdout, /kopie van de Stage Two-template/);
+  assert.doesNotMatch(start1.stdout, /nieuwere versie/, "de template wordt niet met zichzelf vergeleken");
+  const uit = JSON.parse(draaiHook(pre(kopie, "Write", { file_path: join(kopie, "src", "a.tsx") }), { projectmap: kopie }).stdout);
+  assert.equal(uit.hookSpecificOutput.permissionDecision, "deny");
+  assert.match(uit.hookSpecificOutput.permissionDecisionReason, /geen app/);
+
+  // De bron bij Stage Two zelf, een repo zonder origin en een gewone app: geen weigering.
+  const bron = maakKopie("https://github.com/Stage-Two-AI/app-template-tier2");
+  const los = maakKopie(null);
+  const app = maakKopie("git@github.com:Klant-BV/intern.git");
+  writeFileSync(join(app, "AGENTS.md"), "# intern\n\nDe app voor kantoor.\n");
+  for (const map of [bron, los, app]) {
+    assert.equal(draaiHook(pre(map, "Write", { file_path: join(map, "src", "a.tsx") }), { projectmap: map }).stdout, "", map);
+  }
+});
+
+test("uitgave 49: in een werkmap wordt de kopie van de template apart genoemd en bewaakt", () => {
+  const apps = [
+    { naam: "app-template-tier2", map: "/home/klant/app-template-tier2", versie: 9, manifest: MANIFEST, sjabloon: true },
+    { naam: "intern", map: "/home/klant/intern", versie: 8, manifest: MANIFEST, sjabloon: false },
+  ];
+  const regel = meldingWerkmap({ apps, eigenaren: ["Klant-BV"], versieOpAfstand: 9 });
+  assert.match(regel, /boven de apps van Klant-BV: intern;/);
+  assert.match(regel, /De kopie van de template \(app-template-tier2\) staat hier alleen om apps bij te werken/);
+  assert.match(regel, /Achter op de nieuwste template \(versie 9\): intern \(versie 8\)/);
+  assert.match(meldingWerkmap({ apps: [apps[0]] }), /^stack: De kopie van de template/);
+  const in_ = (toolName, toolInput) => beoordeelWerkmap({ werkmap: "/home/klant", apps, toolName, toolInput, cwd: "/home/klant" });
+  geweigerd(in_("Write", { file_path: "app-template-tier2/src/a.tsx" }), "geen app");
+  geweigerd(in_("Bash", { command: "cd app-template-tier2 && echo x > src/a.ts" }), "geen app");
+  assert.deepEqual(in_("Write", { file_path: "intern/src/a.tsx" }), TOE);
+  assert.deepEqual(in_("Bash", { command: "cd intern && echo x > src/a.ts" }), TOE);
 });

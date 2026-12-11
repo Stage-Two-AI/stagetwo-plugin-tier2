@@ -57,6 +57,11 @@ Template-versie 21 en nieuwer; bij een oudere versie geldt wat in de route van d
   wachtwoord haalt `pnpm testlogin` zelf op). Loop de wijziging daar na in het paneel, voordat
   je de gebruiker vraagt te kijken. Ziet de testgebruiker niets, kijk dan eerst naar
   `supabase/testrol.sql` (hieronder).
+  Vraag de gebruiker nooit om een wachtwoord en typ het zelf nergens in: de preview logt zelf
+  in en haalt een vernieuwd wachtwoord zelf op (template 49 en nieuwer; bij de openbare template
+  is het de knop voor de testgebruiker op het inlogscherm). Lukt het inloggen niet, lees dan de
+  reden die de preview geeft (onderaan in het scherm of in zijn logboek) en los die op, of start
+  de preview opnieuw; `docs/routes/lokaal-kijken.md` zegt per melding wat te doen.
 - **De rol van de testgebruiker.** Heeft de app rollen en staat er nog geen
   `supabase/testrol.sql`, schrijf dat bestand dan één keer en laat het meegaan in de pull
   request van dit werk. Het geeft `testgebruiker@stagetwo.nl` dezelfde rol als de bouwer: zoek

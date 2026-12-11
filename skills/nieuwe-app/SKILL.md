@@ -122,8 +122,8 @@ deur: alleen de mensen uit de toegangslijst van het bedrijf komen erin, en ze lo
 met hun werkaccount (of met een code per mail). Bij de openbare template gaat die deur later
 open voor bezoekers en klanten (stap 5b); medewerkers loggen dan nog steeds zo in. En elke app krijgt een eigen database bij
 Supabase, want het inloggen loopt daar doorheen. Supabase kost het bedrijf ongeveer €22 per
-maand, plus ongeveer €9 per maand per database; een app heeft er twee (echt en test). Die
-bedragen staan ook op https://stagetwo.nl/#aanbod.
+maand, plus ongeveer €9 per maand per database; een app heeft er twee (echt en test). De
+actuele bedragen staan op https://supabase.com/pricing.
 
 ## Stap 4: naam en plek
 
