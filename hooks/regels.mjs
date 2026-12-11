@@ -43,6 +43,20 @@
  * en de Bash-regels alleen als de opdracht in een app draait (cwd, `cd <app>`, `git -C <app>`,
  * `--repo <eigenaar>/<app>`). Zo werkt de bewaker ook als de bouwer boven zijn apps start.
  *
+ * Sinds uitgave 49 kijken de Bash-regels alleen naar wat er wordt uitgevoerd (`uitgevoerd`
+ * hieronder): de woorden van elke losse opdracht, zonder de tekst van een here-document en
+ * zonder tekst tussen aanhalingstekens (een commitbericht, de tekst van een pull request).
+ * Wat een shell in zo'n tekst toch uitvoert, telt wel mee: `bash -c "..."`, `eval`, een
+ * here-document dat naar een shell gaat, en `$(...)` of backticks tussen dubbele
+ * aanhalingstekens.
+ *
+ * Een worktree van de Claude-app (`.claude/worktrees/<naam>/`) is een tweede checkout van
+ * dezelfde app: een pad daarin wordt beoordeeld alsof het in de app zelf staat (uitgave 49).
+ *
+ * De kopie van de template in de organisatie van een klant (`sjabloon`, uitgave 49) is geen
+ * app: daar weigert de bewaker elke wijziging. Die repo staat er om apps bij te werken en
+ * wordt bij elke levering overschreven.
+ *
  * Bewust openlaten kan met STACK_ALLOW_POLICY_EDIT=1 (padbewerkingen, ook via Bash), voor
  * wanneer je met opzet aan het vangnet zelf werkt. De dev-server heeft zijn eigen, kleinere
  * ontsnapping: STACK_ALLOW_DEV=1, voor lokaal kijken voor jezelf.
@@ -131,7 +145,8 @@ export const BASH_REGELS = [
     ].join("\n"),
   },
   {
-    patroon: /\b(?:vercel|wrangler)\s+(?:deploy|--prod|versions\s+(?:upload|deploy))|\bsupabase\s+(?:db\s+push|functions\s+deploy|link)\b/,
+    // Met een woordgrens na elk woord: `wrangler deployments list` leest alleen en mag.
+    patroon: /\b(?:vercel|wrangler)\s+(?:deploy\b|--prod\b|versions\s+(?:upload|deploy)\b)|\bsupabase\s+(?:db\s+push|functions\s+deploy|link)\b/,
     reden: [
       "Niet met de hand deployen of aan de database van een omgeving zitten.",
       "",
@@ -266,6 +281,70 @@ function weigerPad(relatief, { viaBash = false } = {}) {
   };
 }
 
+/**
+ * Een worktree van de Claude-app staat in de repo zelf, onder `.claude/worktrees/<naam>/`. Dat
+ * is een tweede checkout van dezelfde app, dus een pad daarin telt als het pad in de app:
+ * `.claude/worktrees/x/src/a.tsx` wordt `src/a.tsx`. De map van de worktree zelf (aanmaken,
+ * weggooien) is van niemand: null. Elk ander pad komt ongewijzigd terug.
+ */
+export function binnenWorktree(relatief) {
+  if (typeof relatief !== "string") return null;
+  const m = /^\.claude\/worktrees(?:\/([^/]+)(?:\/(.+))?)?$/.exec(relatief);
+  if (!m) return relatief;
+  return m[2] ?? null;
+}
+
+/** De regel bij sessiestart in de kopie van de template bij een klant. */
+export const MELDING_SJABLOON = [
+  "stack: dit is de kopie van de Stage Two-template in jullie organisatie, geen app. Hij staat hier alleen",
+  "om apps bij te werken en wordt bij elke nieuwe versie overschreven. Wijzig hier niets; bouwen gaat in de",
+  "repo van de app zelf (/stagetwo-tier2:verder-werken), een nieuwe app begint met /stagetwo-tier2:nieuwe-app.",
+].join("\n");
+
+/** De uitleg in de kopie van de template bij een klant: hier wordt niet gebouwd. */
+export const SJABLOON_REDEN = [
+  "Dit is de kopie van de Stage Two-template in jullie organisatie, geen app.",
+  "",
+  "Deze repo staat hier alleen om apps bij te werken (/stagetwo-tier2:updaten leest hem). Bij elke",
+  "nieuwe versie wordt hij in zijn geheel overschreven, dus wat je hier bouwt, gaat verloren en",
+  "komt in geen enkele app terecht.",
+  "",
+  "Bouw in de repo van de app zelf, met /stagetwo-tier2:verder-werken. Een nieuwe app begint met",
+  "/stagetwo-tier2:nieuwe-app. Moet de template zelf voor iedereen anders, dan kan de gebruiker",
+  "dat aan Stage Two doorgeven; in de eigen app kan het altijd meteen.",
+].join("\n");
+
+/**
+ * Schrijft deze Bash-opdracht in de kopie van de template (`projectmap`)? Elk schrijfdoel
+ * binnen de map telt, en `git commit` als de opdracht in de map draait.
+ */
+export function schrijftInSjabloon({ commando, cwd, projectmap, env = {} }) {
+  if (env?.STACK_ALLOW_POLICY_EDIT === "1" || /\bSTACK_ALLOW_POLICY_EDIT=1\b/.test(commando)) return false;
+  const binnen = (map) => typeof map === "string" && (normaliseerPad(projectmap, map) !== null || zelfdeMap(projectmap, map));
+  let map = cwd;
+  for (const seg of segmenten(lexeer(commando))) {
+    const woorden = woordenVan(seg);
+    if (woorden[0] === "cd" || woorden[0] === "pushd") {
+      map = volgendeMap(map, woorden[1]);
+      continue;
+    }
+    if (schrijfdoelen(seg).paden.some((p) => padVanuit(projectmap, map, p) !== null)) return true;
+    const git = woorden.findIndex((w) => naamVan(w) === "git");
+    if (git !== -1) {
+      const rest = woorden.slice(git + 1);
+      const c = rest.indexOf("-C");
+      const gitMap = c !== -1 ? volgendeMap(map, rest[c + 1]) : map;
+      if (rest.includes("commit") && binnen(gitMap)) return true;
+    }
+  }
+  return false;
+}
+
+function zelfdeMap(a, b) {
+  const kaal = (p) => pad.normalize(String(p).replaceAll("\\", "/")).replace(/\/+$/, "");
+  return kaal(a) === kaal(b);
+}
+
 // ---------------------------------------------------------------- beoordeelTool
 
 /** De map met migraties; wie daarin schrijft, krijgt de databaseroute voorgehouden. */
@@ -291,7 +370,7 @@ export const MIGRATIE_CONTEXT = [
  * een herinnering die de agent bij een toegestane aanroep meekrijgt (nu alleen voor
  * migraties).
  */
-export function beoordeelTool({ projectmap, manifest, toolName, toolInput, env = {}, cwd = null }) {
+export function beoordeelTool({ projectmap, manifest, toolName, toolInput, env = {}, cwd = null, sjabloon = false }) {
   const toe = { weiger: false, reden: null };
   if (!manifest || typeof manifest !== "object") return toe;
   if (!toolInput || typeof toolInput !== "object") return toe;
@@ -301,6 +380,7 @@ export function beoordeelTool({ projectmap, manifest, toolName, toolInput, env =
     if (typeof commando !== "string") return toe;
     const regel = bashRegel(commando, env);
     if (regel) return regel;
+    if (sjabloon && schrijftInSjabloon({ commando, cwd: cwd ?? projectmap, projectmap, env })) return { weiger: true, reden: SJABLOON_REDEN };
     const geraakt = schrijftOpTemplate({ commando, cwd: cwd ?? projectmap, projectmap, manifest, env });
     return geraakt ? weigerPad(geraakt, { viaBash: true }) : toe;
   }
@@ -309,9 +389,11 @@ export function beoordeelTool({ projectmap, manifest, toolName, toolInput, env =
 
   if (Object.hasOwn(PAD_VELD, toolName)) {
     if (env?.STACK_ALLOW_POLICY_EDIT === "1") return toe;
-    const relatief = normaliseerPad(projectmap, toolInput[PAD_VELD[toolName]]);
+    const inProject = normaliseerPad(projectmap, toolInput[PAD_VELD[toolName]]);
+    if (inProject && sjabloon) return { weiger: true, reden: SJABLOON_REDEN };
+    const relatief = binnenWorktree(inProject);
     if (!relatief) return toe;
-    if (isBeschermd(relatief, beschermdePaden(manifest))) return weigerPad(relatief);
+    if (isBeschermd(relatief, beschermdePaden(manifest))) return weigerPad(inProject);
     if (relatief.startsWith(MIGRATIEMAP)) return { ...toe, context: MIGRATIE_CONTEXT };
     return toe;
   }
@@ -321,8 +403,9 @@ export function beoordeelTool({ projectmap, manifest, toolName, toolInput, env =
 
 /** De eerste regel uit BASH_REGELS die deze opdracht weigert, als `{weiger, reden}`; anders null. */
 export function bashRegel(commando, env = {}) {
+  const opdrachten = uitgevoerd(commando);
   for (const regel of BASH_REGELS) {
-    if (!regel.patroon.test(commando)) continue;
+    if (!opdrachten.some((opdracht) => regel.patroon.test(opdracht))) continue;
     if (regel.tenzij?.(commando, env ?? {})) continue;
     return { weiger: true, reden: regel.reden };
   }
@@ -345,8 +428,9 @@ export function schrijftOpTemplate({ commando, cwd, projectmap, manifest, env = 
     }
     const { paden, code } = schrijfdoelen(seg);
     for (const p of paden) {
-      const relatief = padVanuit(projectmap, map, p);
-      if (relatief && !relatief.startsWith(".claude/worktrees/") && isBeschermd(relatief, beschermd)) return relatief;
+      const inProject = padVanuit(projectmap, map, p);
+      const relatief = binnenWorktree(inProject);
+      if (relatief && isBeschermd(relatief, beschermd)) return inProject;
     }
     for (const stuk of code) {
       const relatief = beschermdInCode(stuk, beschermd, projectmap);
@@ -402,10 +486,13 @@ export function lexeer(tekst) {
   const n = tekst.length;
   const heredocs = [];
   let woord = null;
+  // Wat de shell binnen dubbele aanhalingstekens van dit woord toch uitvoert: `$(...)` en backticks.
+  let substituties = [];
   let i = 0;
   const sluit = () => {
-    if (woord !== null) tokens.push({ soort: "woord", waarde: woord });
+    if (woord !== null) tokens.push(substituties.length > 0 ? { soort: "woord", waarde: woord, substituties } : { soort: "woord", waarde: woord });
     woord = null;
+    substituties = [];
   };
   while (i < n) {
     const c = tekst[i];
@@ -414,13 +501,17 @@ export function lexeer(tekst) {
       tokens.push({ soort: "scheiding", waarde: "\n" });
       i++;
       while (heredocs.length > 0) {
-        const { tag, tabs } = heredocs.shift();
+        const { tag, tabs, token } = heredocs.shift();
+        const inhoud = [];
         while (i < n) {
           const eind = tekst.indexOf("\n", i);
           const regel = tekst.slice(i, eind === -1 ? n : eind);
           i = eind === -1 ? n : eind + 1;
           if ((tabs ? regel.replace(/^\t+/, "") : regel) === tag) break;
+          inhoud.push(regel);
         }
+        // De tekst van het here-document: alleen van belang als hij naar een shell gaat (`uitgevoerd`).
+        token.inhoud = inhoud.join("\n");
       }
       continue;
     }
@@ -447,15 +538,21 @@ export function lexeer(tekst) {
     if (c === '"') {
       let j = i + 1;
       let stuk = "";
+      // `ruw` is dezelfde tekst, met een spatie op de plek van elk teken met een backslash ervoor:
+      // een `\$(` of een backtick met backslash voert de shell niet uit.
+      let ruw = "";
       while (j < n && tekst[j] !== '"') {
         if (tekst[j] === "\\" && j + 1 < n && '"\\$`'.includes(tekst[j + 1])) {
           stuk += tekst[j + 1];
+          ruw += " ";
           j += 2;
         } else {
           stuk += tekst[j];
+          ruw += tekst[j];
           j++;
         }
       }
+      for (const m of ruw.matchAll(/`([^`]*)`|\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)) substituties.push(m[1] ?? m[2]);
       woord = (woord ?? "") + stuk;
       i = j + 1;
       continue;
@@ -464,13 +561,14 @@ export function lexeer(tekst) {
       const m = /^(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<&|<>|<)/.exec(tekst.slice(i));
       if (woord !== null && /^\d+$/.test(woord)) woord = null;
       else sluit();
-      tokens.push({ soort: "omleiding", waarde: m[0] });
+      const omleiding = { soort: "omleiding", waarde: m[0] };
+      tokens.push(omleiding);
       i += m[0].length;
       if (m[0] === "<<" || m[0] === "<<-") {
         while (tekst[i] === " " || tekst[i] === "\t") i++;
         const d = /^(['"]?)([^\s'";&|<>()]+)\1/.exec(tekst.slice(i));
         if (d) {
-          heredocs.push({ tag: d[2], tabs: m[0] === "<<-" });
+          heredocs.push({ tag: d[2], tabs: m[0] === "<<-", token: omleiding });
           i += d[0].length;
         }
       }
@@ -515,6 +613,52 @@ export function woordenVan(seg) {
 
 function naamVan(woord) {
   return String(woord).replaceAll("\\", "/").split("/").pop();
+}
+
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
+const MAX_DIEPTE = 3;
+
+/**
+ * Wat deze Bash-regel uitvoert, als één tekst per losse opdracht: de woorden met een spatie
+ * ertussen. Een woord met witruimte erin is tekst tussen aanhalingstekens (een commitbericht,
+ * de tekst van een pull request) en wordt `""`: daar staat niets in wat wordt uitgevoerd. De
+ * tekst van een here-document slaat de lezer al over. Wat een shell in zo'n tekst toch uitvoert,
+ * komt als eigen opdracht terug: het argument van `bash -c` en van `eval`, een here-document
+ * dat naar een shell gaat, en `$(...)` of backticks tussen dubbele aanhalingstekens.
+ */
+export function uitgevoerd(commando, diepte = 0) {
+  const uit = [];
+  if (typeof commando !== "string") return uit;
+  const dieper = (tekst) => (diepte < MAX_DIEPTE ? uitgevoerd(tekst, diepte + 1) : [tekst]);
+  for (const seg of segmenten(lexeer(commando))) {
+    const tokens = [];
+    const heredocs = [];
+    for (let k = 0; k < seg.length; k++) {
+      if (seg[k].soort === "omleiding") {
+        if (typeof seg[k].inhoud === "string") heredocs.push(seg[k].inhoud);
+        if (seg[k + 1]?.soort === "woord") k++;
+        continue;
+      }
+      tokens.push(seg[k]);
+    }
+    let s = 0;
+    while (s < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[s].waarde) || VOORVOEGSELS.has(tokens[s].waarde))) s++;
+    const naam = naamVan(tokens[s]?.waarde ?? "");
+    const delen = [];
+    tokens.forEach((t, k) => {
+      if (!/\s/.test(t.waarde)) {
+        delen.push(t.waarde);
+        return;
+      }
+      const isCode = k > s && (naam === "eval" || (SHELLS.has(naam) && /^-[A-Za-z]*c$/.test(tokens[k - 1].waarde)));
+      if (isCode) uit.push(...dieper(t.waarde));
+      else for (const stuk of t.substituties ?? []) uit.push(...dieper(stuk));
+      delen.push('""');
+    });
+    if (delen.length > 0) uit.push(delen.join(" "));
+    if (SHELLS.has(naam)) for (const inhoud of heredocs) uit.push(...dieper(inhoud));
+  }
+  return uit;
 }
 
 const SCHRIJF_OMLEIDING = new Set([">", ">>", ">|", "&>", "&>>", "<>"]);
@@ -602,7 +746,7 @@ export function beoordeelWerkmap({ werkmap, apps, toolName, toolInput, env = {},
     if (!app) return toe;
     // Het pad als absoluut pad doorgeven: relatief is het ten opzichte van de werkmap, niet van de app.
     const absoluut = pad.join(pad.normalize(werkmap.replaceAll("\\", "/")), relatief);
-    return beoordeelTool({ projectmap: app.map, manifest: app.manifest, toolName, toolInput: { ...toolInput, [veld]: absoluut }, env });
+    return beoordeelTool({ projectmap: app.map, manifest: app.manifest, toolName, toolInput: { ...toolInput, [veld]: absoluut }, env, sjabloon: app.sjabloon === true });
   }
 
   // De GitHub-koppeling noemt de repo in een eigen veld: de regel geldt als dat een app van hier is.
@@ -619,6 +763,7 @@ export function beoordeelWerkmap({ werkmap, apps, toolName, toolInput, env = {},
       if (regel) return regel;
     }
     for (const app of apps) {
+      if (app.sjabloon === true && schrijftInSjabloon({ commando, cwd: start, projectmap: app.map, env })) return { weiger: true, reden: SJABLOON_REDEN };
       const geraakt = schrijftOpTemplate({ commando, cwd: start, projectmap: app.map, manifest: app.manifest, env });
       if (geraakt) return weigerPad(`${app.naam}/${geraakt}`, { viaBash: true });
     }
@@ -674,8 +819,13 @@ export function appsInOpdracht({ commando, werkmap, cwd, apps }) {
  */
 export function meldingWerkmap({ apps, eigenaren = [], versieOpAfstand = null, versies = null }) {
   if (!Array.isArray(apps) || apps.length === 0) return null;
+  // De kopie van de template is geen app: apart noemen, en nooit als achterloper.
+  const sjablonen = apps.filter((a) => a.sjabloon === true);
+  const kopie = sjablonen.length > 0 ? ` De kopie van de template (${opsomming(sjablonen.map((a) => a.naam))}) staat hier alleen om apps bij te werken: daar wijzig je niets.` : "";
+  apps = apps.filter((a) => a.sjabloon !== true);
+  if (apps.length === 0) return `stack:${kopie}`;
   const van = eigenaren.length > 0 ? ` van ${opsomming(eigenaren)}` : "";
-  let regel = `stack: je staat boven de apps${van}: ${opsomming(apps.map((a) => a.naam))}; wijzigingen gaan via /stagetwo-tier2:verder-werken in de map van de app.`;
+  let regel = `stack: je staat boven de apps${van}: ${opsomming(apps.map((a) => a.naam))}; wijzigingen gaan via /stagetwo-tier2:verder-werken in de map van de app.${kopie}`;
   // Elke app tegen de nieuwste versie van zijn eigen template (twee templates sinds versie 43);
   // `versieOpAfstand` alleen is de gewone template, zoals vóór 43.
   const doelen = versies && typeof versies === "object" ? versies : { [TEMPLATE_GEWOON]: versieOpAfstand };

@@ -15,6 +15,10 @@
  * een ander spoor en doet deze plugin ook niets. Kapotte invoer is ook een no-op: een hook die
  * crasht mag nooit de sessie in de weg zitten.
  *
+ * De kopie van de template in de organisatie van een klant (lib/werkmap.mjs, isTemplateKopie;
+ * uitgave 49) is geen app: bij sessiestart één regel die dat zegt, en bij PreToolUse weigert de
+ * bewaker daar elke wijziging. In de bronrepo van Stage Two zelf geldt dat niet.
+ *
  * PreToolUse: beoordeelTool weigert templatebestanden en riskante Bash-opdrachten; een
  * weigering gaat als JSON (permissionDecision: deny) naar stdout, exit 0.
  *
@@ -58,11 +62,12 @@ import { andereAppsAchter, repoUitOrigin } from "../lib/andere-apps.mjs";
 import { LEVERING, TEMPLATE_GEWOON, TEMPLATE_OPENBAAR, manifestTemplate, templateBron, templateVan } from "../lib/levering.mjs";
 import { isCloudflareManifest } from "../lib/manifest.mjs";
 import { haalUpdates, uitgavenTussen } from "../lib/updates.mjs";
-import { appsInWerkmap, eigenaarUitOrigin, originVan } from "../lib/werkmap.mjs";
+import { appsInWerkmap, eigenaarUitOrigin, isTemplateKopie, originVan } from "../lib/werkmap.mjs";
 import {
   beoordeelStart,
   beoordeelTool,
   beoordeelWerkmap,
+  MELDING_SJABLOON,
   meldingAndereApps,
   meldingWerkmap,
   moetControleren,
@@ -226,6 +231,7 @@ function preToolUse(projectmap, manifest, event) {
     beoordeelTool({
       projectmap,
       manifest,
+      sjabloon: isTemplateKopie(projectmap),
       toolName: event.tool_name,
       toolInput: event.tool_input,
       env: process.env,
@@ -294,7 +300,11 @@ async function main() {
   // Een app van het Vercel-spoor is voor de andere Stage Two-plugin, niet voor deze.
   if (!isCloudflareManifest(manifest)) return;
 
-  if (event.hook_event_name === "SessionStart") await sessieStart(projectmap, manifest);
+  if (event.hook_event_name === "SessionStart") {
+    // De kopie van de template bij een klant: één regel, en geen vergelijking met zichzelf.
+    if (isTemplateKopie(projectmap)) process.stdout.write(`${MELDING_SJABLOON}\n`);
+    else await sessieStart(projectmap, manifest);
+  }
   else if (event.hook_event_name === "PreToolUse") preToolUse(projectmap, manifest, event);
 }
 
