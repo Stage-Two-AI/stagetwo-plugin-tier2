@@ -1,6 +1,6 @@
 ---
 name: verder-werken
-description: De vaste route voor een wijziging aan deze app - branch maken, bouwen, testen, pull request openen met preview-link. Gebruik dit bij elk verzoek om iets toe te voegen, te wijzigen of te repareren aan deze applicatie, ook als het een kleinigheid lijkt, ook als er een tabel, kolom of policy bij komt (databasewijziging), ook als de gebruiker tijdens het bouwen wil meekijken, en ook als de gebruiker zegt dat het goed is of live mag (dan gaat de PR van concept naar klaar).
+description: De vaste route voor een wijziging aan deze app - branch, bouwen, testen, pull request met preview-link. Ook bij een databasewijziging (tabel, kolom of policy), en als de gebruiker zegt dat het goed is (dan gaat de pull request van concept naar klaar).
 ---
 
 Deze route staat uitgeschreven in `docs/routes/verder-werken.md`. Lees dat bestand nu in
@@ -49,13 +49,15 @@ Template-versie 21 en nieuwer; bij een oudere versie geldt wat in de route van d
   draai vóór elke push `pnpm check`.
   **In de cloud** (een thread op claude.ai) werkt `gh pr` niet. Open de pull request daar met
   `gh api repos/<eigenaar>/<naam>/pulls -X POST -f title="..." -f head=<branch> -f base=main -F body=@<bestand> -F draft=true`,
-  of met de GitHub-koppeling van de sessie (met `draft: true`). De hook weigert ook daar een
-  pull request die geen concept is.
+  of met de GitHub-koppeling van de sessie (met `draft: true`). De hook waarschuwt ook daar bij
+  een pull request die geen concept is.
 - **Kijk eerst zelf, lokaal, met echte gegevens** (template 34 en nieuwer). De preview in de
   Claude-app start de app op deze computer tegen de testdatabase, waar elke nacht een kopie
   van productie in komt, en logt in als de testgebruiker `testgebruiker@stagetwo.nl` (het
-  wachtwoord haalt `pnpm testlogin` zelf op). Loop de wijziging daar na in het paneel, voordat
-  je de gebruiker vraagt te kijken. Ziet de testgebruiker niets, kijk dan eerst naar
+  wachtwoord haalt `pnpm testlogin` zelf op). Loop de wijziging daar na in een browser, voordat
+  je de gebruiker vraagt te kijken. Draait Claude Code ergens anders (een terminal, een server,
+  een ander scherm), volg dan `docs/routes/lokaal-kijken.md` en kijk met de browser die je daar
+  hebt; is er geen browser, zeg dat in één zin en ga door naar de Cloudflare-preview. Ziet de testgebruiker niets, kijk dan eerst naar
   `supabase/testrol.sql` (hieronder).
   Vraag de gebruiker nooit om een wachtwoord en typ het zelf nergens in: de preview logt zelf
   in en haalt een vernieuwd wachtwoord zelf op (template 49 en nieuwer; bij de openbare template
@@ -72,9 +74,9 @@ Template-versie 21 en nieuwer; bij een oudere versie geldt wat in de route van d
 - **De Cloudflare-preview is voor de gebruiker.** Geef hem één keer het vaste adres van de app
   (`actueel-...`, staat in de reactie van Preview uitrollen): daar logt hij met zijn eigen
   account in, en dat kan hij open laten staan. Daar krijgt hij een apart testaccount; de
-  eerste keer moet iemand hem daar een rol geven. Wil je zelf in de Cloudflare-preview kijken
-  en zie je het inlogscherm van Access, vraag de gebruiker dan één keer in te loggen in het
-  paneel (de tools `Claude_Browser`; zijn die er niet, dan Claude in Chrome).
+  eerste keer moet iemand hem daar een rol geven. Wil je zelf in de Cloudflare-preview kijken en
+  zie je het inlogscherm van Access, vraag de gebruiker dan één keer in te loggen in de browser
+  waarmee jij kijkt (in de Claude-app bijvoorbeeld het paneel, anders Claude in Chrome).
 - **Een fout uit productie?** Kijk eerst in Sentry, via de koppeling Sentry in claude.ai. Staat
   die niet aan, zeg dan dat wie de Sentry-login van het bedrijf heeft (in de projectfase Stage
   Two, daarna de owner) hem in claude.ai aanzet onder Instellingen, Connectors, Sentry, en vraag
@@ -137,7 +139,8 @@ Wat verder bij deze route hoort, en wat de route zelf ook noemt:
     via een functie in de app die de database beheert. De Kwaliteitspoort zet zo'n grant rood.
 - **Meekijken tijdens het bouwen** gaat in de Claude-app via de preview: die start de app
   op deze computer volgens `.claude/launch.json`, tegen de testdatabase en nooit tegen
-  productie. Start geen dev-server in Bash. Opleveren blijft altijd de pull request met
+  productie; start daar geen dev-server in Bash. Buiten de Claude-app (een terminal, een server,
+  een ander scherm) volg je `docs/routes/lokaal-kijken.md`. Opleveren blijft altijd de pull request met
   de Cloudflare-preview (de workflow Preview uitrollen zet de link in de PR).
 - **Raakt de wijziging `supabase/functions/`**, dan zet je na de merge de functies live met de
   workflow Functies uitrollen in de beheer-repo (stap "Na de merge" in de route). Zelf

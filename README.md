@@ -90,9 +90,10 @@ Vier commando's, en een bewaker op de achtergrond:
   gedeelde werkwijze: de automatische controles, de afspraken, de routes. Vraag je je
   assistent om daar iets in te wijzigen, dan houdt de plugin dat tegen en legt hij uit
   waarom, ook als hij het via de opdrachtregel probeert. Zonder plugin houdt de controle op
-  GitHub het alsnog tegen; met plugin hoor je het meteen. Een pull request begint bij de
-  bewaker altijd als concept: dan draaien tussendoor alleen de snelle controles, en dat
-  scheelt GitHub-minuten.
+  GitHub het alsnog tegen; met plugin hoor je het meteen. Is het bewust, dan zegt de plugin
+  hoe het wel kan. Een pull request begint als concept: dan draaien tussendoor alleen de
+  snelle controles, en dat scheelt GitHub-minuten. Vergeet je assistent dat, dan krijgt hij
+  een herinnering.
 - **Een melding als er een nieuwere werkwijze is.** Open je je app en heeft Stage Two de
   gedeelde werkwijze verbeterd, dan zegt je assistent dat één keer, hooguit één keer per
   dag, met wat er nieuw is (uit het overzicht op stagetwo.nl/plugin). Moet een update vóór
@@ -450,6 +451,15 @@ PATH van elke sessie waarin de plugin aanstaat, ook bij klanten.
   `--draft` (of `-d`) wordt geweigerd, met de uitleg waarom en hoe de PR later op klaar gaat
   (`gh pr ready`). En `git -C <map> push` naar main of met `--force` valt nu ook onder de
   regels.
+- Sinds uitgave 50 houdt de bewaker alleen tegen wat GitHub en de Kwaliteitspoort ook
+  tegenhouden (melding Stack#151): een push wordt beoordeeld op zijn doel (`git push origin
+  fix-main-menu` mag), `--force-with-lease` naar een eigen branch mag, `wrangler deploy
+  --dry-run` mag, een nieuw bestand in `.claude/` of `.github/workflows/` mag (alleen de
+  bestanden uit het manifest zijn beschermd), en een pull request zonder concept krijgt een
+  herinnering in plaats van een weigering. De weigering bij een templatebestand noemt de
+  uitweg (`Bevestigd: templatebestanden gewijzigd` en `STACK_ALLOW_POLICY_EDIT=1`). De melding
+  bij de start zegt erbij dat de sessie een nieuwere versie niet achter een antwoord op iets
+  anders plakt (Stack#150).
 - De melding vergelijkt `.claude/stack-version` met de hoogste tag `stack-v<n>` op de
   template van de klant (zie "Levering per bedrijf"; zonder levering die van Stage Two), met
   één `git ls-remote` zonder login (drie seconden) en een dagstempel per repo in

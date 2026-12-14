@@ -87,12 +87,20 @@ function geweigerd(uit, ...fragmenten) {
   assert.doesNotMatch(uit.reden, /\u2014/, "geen em-dashes in klantgerichte tekst");
 }
 
+/** Een waarschuwing (uitgave 50): niet geweigerd, wel een herinnering als context. */
+function gewaarschuwd(uit, ...fragmenten) {
+  assert.equal(uit.weiger, false, "hoort niet geweigerd te zijn");
+  assert.equal(typeof uit.context, "string", "hoort een waarschuwing te geven");
+  for (const f of fragmenten) assert.ok(uit.context.includes(f), `waarschuwing hoort "${f}" te bevatten, maar is:\n${uit.context}`);
+  assert.doesNotMatch(uit.context, /\u2014/, "geen em-dashes in klantgerichte tekst");
+}
+
 // ---------------------------------------------------------------- BASH_REGELS en matcher
 
 test("regels: BASH_REGELS zijn de vier regels uit guard.mjs plus de conceptregel, met patroon, tenzij en reden", () => {
   assert.equal(BASH_REGELS.length, 5);
   for (const r of BASH_REGELS) {
-    assert.ok(r.patroon instanceof RegExp);
+    assert.ok(r.patroon instanceof RegExp || typeof r.past === "function");
     assert.equal(typeof r.reden, "string");
     assert.doesNotMatch(r.reden, /\u2014/);
   }
@@ -109,7 +117,7 @@ test("regels: de matcher noemt precies de gereedschappen die de hook beoordeelt"
 
 // ---------------------------------------------------------------- beschermdePaden
 
-test("paden: exact = vervangen plus .github/CODEOWNERS; prefixen = workflows en .claude", () => {
+test("paden: exact = vervangen plus .github/CODEOWNERS; geen prefixen meer", () => {
   const { exact, prefixen } = beschermdePaden(MANIFEST);
   assert.ok(exact.has(".github/workflows/ci.yml"));
   assert.ok(exact.has("biome.json"));
@@ -117,8 +125,9 @@ test("paden: exact = vervangen plus .github/CODEOWNERS; prefixen = workflows en 
   assert.ok(exact.has(".github/CODEOWNERS"));
   assert.ok(!exact.has("AGENTS.md"), "markeringsbestand: het projectdeel mag bewerkt worden");
   assert.ok(!exact.has("package.json"), "sleutelsbestand: het projectdeel mag bewerkt worden");
-  assert.deepEqual(prefixen, [".github/workflows/", ".claude/"]);
-  assert.deepEqual(BESCHERMDE_PREFIXEN, [".github/workflows/", ".claude/"]);
+  // Sinds uitgave 50 geen prefixen meer: een nieuw bestand in .claude/ of .github/workflows/ is van het project.
+  assert.deepEqual(prefixen, []);
+  assert.deepEqual(BESCHERMDE_PREFIXEN, []);
 });
 
 test("paden: een manifest zonder vervangen-lijst geeft alleen CODEOWNERS en de prefixen", () => {
@@ -166,18 +175,21 @@ test("tool: .github/CODEOWNERS wordt geweigerd, ook al staat het in vanHetProjec
   geweigerd(bewerk(".github/CODEOWNERS"), ".github/CODEOWNERS");
 });
 
-test("tool: nieuwe bestanden onder de prefixen zijn geweigerd, een nieuw routebestand niet", () => {
-  geweigerd(bewerk(".github/workflows/nachtwerk.yml"), ".github/workflows/nachtwerk.yml");
-  geweigerd(bewerk(".claude/hooks/x.mjs"), ".claude/hooks/x.mjs");
+test("tool: nieuwe bestanden in .github/workflows/ en .claude/ mogen, de bestanden uit het manifest niet (uitgave 50)", () => {
+  assert.deepEqual(bewerk(".github/workflows/nachtwerk.yml"), TOE);
+  assert.deepEqual(bewerk(".claude/settings.local.json"), TOE);
+  assert.deepEqual(bewerk(".claude/hooks/x.mjs"), TOE);
+  geweigerd(bewerk(".github/workflows/ci.yml"), ".github/workflows/ci.yml");
+  geweigerd(bewerk(".claude/settings.json"), ".claude/settings.json");
   assert.deepEqual(bewerk("docs/routes/eigen.md"), TOE);
-  assert.deepEqual(bewerk(".githubby/workflows/x.yml"), TOE, "prefix is een mapgrens, geen tekstbegin");
 });
 
 test("tool: Write, MultiEdit en NotebookEdit worden op hun padveld beoordeeld", () => {
   const t = (toolName, toolInput) => beoordeelTool({ projectmap: PROJECT, manifest: MANIFEST, toolName, toolInput });
   geweigerd(t("Write", { file_path: "biome.json", content: "{}" }), "biome.json");
   geweigerd(t("MultiEdit", { file_path: "CLAUDE.md", edits: [] }), "CLAUDE.md");
-  geweigerd(t("NotebookEdit", { notebook_path: ".claude/proef.ipynb" }), ".claude/proef.ipynb");
+  geweigerd(t("NotebookEdit", { notebook_path: "CLAUDE.md" }), "CLAUDE.md");
+  assert.deepEqual(t("NotebookEdit", { notebook_path: ".claude/proef.ipynb" }), TOE, "een nieuw bestand in .claude/ is van het project");
   assert.deepEqual(t("NotebookEdit", { notebook_path: "notebooks/proef.ipynb" }), TOE);
   assert.deepEqual(t("Read", { file_path: "biome.json" }), TOE, "buiten de matcher: niet beoordeeld");
 });
@@ -207,8 +219,8 @@ test("tool: een absoluut pad binnen de projectmap wordt juist herkend", () => {
 test("tool: STACK_ALLOW_POLICY_EDIT=1 laat padbewerkingen door, maar niet de Bash-regels", () => {
   const env = { STACK_ALLOW_POLICY_EDIT: "1" };
   assert.deepEqual(bewerk(".github/workflows/ci.yml", { env }), TOE);
-  assert.deepEqual(bewerk(".claude/hooks/x.mjs", { env }), TOE);
-  geweigerd(bash("git push --force", env), "Force pushen");
+  assert.deepEqual(bewerk(".claude/settings.json", { env }), TOE);
+  geweigerd(bash("git push --force", env), "force push");
   geweigerd(bewerk(".github/workflows/ci.yml", { env: { STACK_ALLOW_POLICY_EDIT: "0" } }), "/stagetwo-tier2:updaten");
 });
 
@@ -241,14 +253,22 @@ test("bash: pnpm dev zonder STACK_ALLOW_DEV=1 geweigerd, met toegestaan", () => 
   assert.deepEqual(bash("pnpm test"), TOE);
 });
 
-test("bash: git push --force en git push origin main worden geweigerd", () => {
-  geweigerd(bash("git push --force"), "Force pushen");
-  geweigerd(bash("git push --force-with-lease origin feat"), "Force pushen");
-  geweigerd(bash("git push -f"), "Force pushen");
+test("bash: een gewone force push en een push naar main worden geweigerd, op het doel van de push (uitgave 50)", () => {
+  geweigerd(bash("git push --force"), "force push", "--force-with-lease");
+  geweigerd(bash("git push -f"), "force push");
+  geweigerd(bash("git push origin +feat"), "force push");
+  geweigerd(bash("git push --force-with-lease origin main"), "Rechtstreeks naar main");
   geweigerd(bash("git push origin main"), "Rechtstreeks naar main");
   geweigerd(bash("git push origin HEAD:master"), "Rechtstreeks naar main");
+  geweigerd(bash("git push -u origin refs/heads/main"), "Rechtstreeks naar main");
+  assert.deepEqual(bash("git push --force-with-lease origin feat"), TOE, "naar een eigen branch mag dat");
+  assert.deepEqual(bash("git push --force-with-lease"), TOE);
+  assert.deepEqual(bash("git push -u origin fix-main-menu"), TOE, "het woord main in een branchnaam is geen push naar main");
+  assert.deepEqual(bash("git push -u origin main-menu"), TOE);
+  assert.deepEqual(bash("git push origin feat:feat-main"), TOE);
   assert.deepEqual(bash("git push -u origin feat/x"), TOE);
   assert.deepEqual(bash("git push"), TOE);
+  assert.deepEqual(bash("git fetch origin main"), TOE);
 });
 
 test("bash: deploy-commando's worden geweigerd", () => {
@@ -754,7 +774,7 @@ test(
     const map = projectMetOrigin("9");
     const data = mkdtempSync(join(tmpdir(), "stack-hook-data-"));
     const uit = draaiHook(start(map), { projectmap: map, data, opAfstand: 10 });
-    assert.match(uit.stdout, /de template is op versie 10\. Zeg dit één keer/);
+    assert.match(uit.stdout, /de template is op versie 10\.\nNoem dit alleen als de gebruiker ernaar vraagt/);
     assert.doesNotMatch(uit.stdout, /andere app/);
     assert.ok(existsSync(join(data, "org_Klantorg.json")), "de stempel staat er: vandaag niet nog eens proberen");
   },
@@ -809,12 +829,12 @@ test("bash: schrijven op een templatebestand via de opdrachtregel wordt geweiger
     "mv biome.json /tmp/",
     "rm -f CLAUDE.md",
     "git rm docs/routes/verder-werken.md",
-    "touch .github/workflows/nieuw.yml",
+    "touch .github/workflows/ci.yml",
     "truncate -s 0 biome.json",
     "dd if=/dev/zero of=biome.json",
     "printf x | tee biome.json",
     `node -e "require('fs').writeFileSync('biome.json', '{}')"`,
-    `python3 -c "open('.github/workflows/x.yml', 'w').write('')"`,
+    `python3 -c "open('.github/workflows/ci.yml', 'w').write('')"`,
     "cd src && echo x > ../biome.json",
     `echo x > ${PROJECT}/biome.json`,
   ]) {
@@ -853,9 +873,9 @@ test("bash: relatieve paden gelden vanaf de cwd van de sessie", () => {
   geweigerd(vanuit("echo x > ../biome.json", `${PROJECT}/src`), "Bestand: biome.json");
 });
 
-test("bash: gh pr create zonder --draft wordt geweigerd, met uitleg waarom en hoe later op klaar", () => {
-  geweigerd(bash("gh pr create --title t --body b"), "gh pr create --draft", "GitHub-minuten", "gh pr ready", "Voor de architectuur", "migratie");
-  geweigerd(bash("git push -u origin x && gh pr create --fill"), "--draft");
+test("bash: gh pr create zonder --draft geeft een waarschuwing (uitgave 50), met uitleg waarom en hoe later op klaar", () => {
+  gewaarschuwd(bash("gh pr create --title t --body b"), "gh pr create --draft", "GitHub-minuten", "gh pr ready", "Voor de architectuur", "migratie");
+  gewaarschuwd(bash("git push -u origin x && gh pr create --fill"), "--draft");
   assert.deepEqual(bash("gh pr create --draft --title t"), TOE);
   assert.deepEqual(bash("gh pr create -d --fill"), TOE);
   assert.deepEqual(bash("gh pr create --title 'a; b' --draft"), TOE, "een ; in de titel breekt de opdracht niet");
@@ -865,11 +885,11 @@ test("bash: gh pr create zonder --draft wordt geweigerd, met uitleg waarom en ho
 
 test("bash: een pull request via de REST-API (de weg in een cloudsessie) begint ook als concept", () => {
   const post = "gh api repos/klant/app/pulls -X POST -f title=t -f head=x -f base=main -f body=b";
-  geweigerd(bash(post), "draft=true", "GitHub-minuten", "GitHub-koppeling");
-  geweigerd(bash(`${post} -F draft=false`), "draft=true");
+  gewaarschuwd(bash(post), "draft=true", "GitHub-minuten", "GitHub-koppeling");
+  gewaarschuwd(bash(`${post} -F draft=false`), "draft=true");
   // Zonder -X maar met velden maakt gh er zelf een POST van.
-  geweigerd(bash("gh api repos/klant/app/pulls -f title=t -f head=x -f base=main"), "draft=true");
-  geweigerd(bash("git push -u origin x && gh api --method POST /repos/klant/app/pulls -f title=t -f head=x -f base=main"), "draft=true");
+  gewaarschuwd(bash("gh api repos/klant/app/pulls -f title=t -f head=x -f base=main"), "draft=true");
+  gewaarschuwd(bash("git push -u origin x && gh api --method POST /repos/klant/app/pulls -f title=t -f head=x -f base=main"), "draft=true");
   assert.deepEqual(bash(`${post} -F draft=true`), TOE);
   assert.deepEqual(bash("gh api repos/klant/app/pulls -XPOST -f title=t -f head=x -f base=main --field draft=true"), TOE);
   assert.deepEqual(bash("gh api repos/klant/app/pulls -X POST --input pr.json"), TOE, "de inhoud van een bestand kan de bewaker niet lezen");
@@ -881,12 +901,12 @@ test("bash: een pull request via de REST-API (de weg in een cloudsessie) begint 
   assert.deepEqual(bash("git commit -m 'gh api repos/klant/app/pulls -X POST'"), TOE, "alleen de echte opdracht telt");
 });
 
-test("GitHub-koppeling: create_pull_request zonder draft: true wordt geweigerd", () => {
+test("GitHub-koppeling: create_pull_request zonder draft: true geeft een waarschuwing", () => {
   const koppeling = (toolInput, toolName = "mcp__github__create_pull_request") => beoordeelTool({ projectmap: PROJECT, manifest: MANIFEST, toolName, toolInput });
-  geweigerd(koppeling({ owner: "klant", repo: "app", title: "t", head: "x", base: "main" }), "draft: true", "GitHub-minuten");
-  geweigerd(koppeling({ owner: "klant", repo: "app", title: "t", head: "x", base: "main", draft: false }), "draft: true");
+  gewaarschuwd(koppeling({ owner: "klant", repo: "app", title: "t", head: "x", base: "main" }), "draft: true", "GitHub-minuten");
+  gewaarschuwd(koppeling({ owner: "klant", repo: "app", title: "t", head: "x", base: "main", draft: false }), "draft: true");
   assert.deepEqual(koppeling({ owner: "klant", repo: "app", title: "t", head: "x", base: "main", draft: true }), TOE);
-  geweigerd(koppeling({ repo: "app", title: "t" }, "mcp__een_andere_naam__create_pull_request"), "draft: true");
+  gewaarschuwd(koppeling({ repo: "app", title: "t" }, "mcp__een_andere_naam__create_pull_request"), "draft: true");
   assert.deepEqual(koppeling({ repo: "app", pullNumber: 7, draft: false }, "mcp__github__update_pull_request"), TOE, "op klaar zetten mag");
   assert.equal(isPrKoppeling("mcp__github__create_pull_request"), true);
   assert.equal(isPrKoppeling("create_pull_request"), false);
@@ -894,7 +914,22 @@ test("GitHub-koppeling: create_pull_request zonder draft: true wordt geweigerd",
 
 test("bash: git -C <map> push naar main of met --force wordt ook geweigerd", () => {
   geweigerd(bash("git -C app push origin main"), "Rechtstreeks naar main");
-  geweigerd(bash("git -C app push --force"), "Force pushen");
+  geweigerd(bash("git -C app push --force"), "force push");
+});
+
+test("bash: een proefrun van wrangler rolt niets uit en mag (uitgave 50)", () => {
+  assert.deepEqual(bash("pnpm exec wrangler deploy --dry-run"), TOE);
+  assert.deepEqual(bash("npx wrangler deploy --dry-run --outdir dist"), TOE);
+  assert.deepEqual(bash("wrangler deployments list"), TOE);
+});
+
+test("tool: de weigering bij een templatebestand noemt de uitweg (uitgave 50)", () => {
+  geweigerd(bewerk(".github/workflows/ci.yml"), "Bevestigd: templatebestanden gewijzigd", "STACK_ALLOW_POLICY_EDIT=1");
+  assert.doesNotMatch(bewerk(".github/workflows/ci.yml").reden, /Omzeil dit niet/);
+});
+
+test("bash: een waarschuwing houdt de controle op templatebestanden niet tegen", () => {
+  geweigerd(bash("echo x > biome.json && gh pr create --fill"), "Bestand: biome.json");
 });
 
 // ---------------------------------------------------------------- uitgave 39: werkmap
@@ -920,10 +955,10 @@ test("werkmap: een templatebestand in een app wordt geweigerd, een eigen bestand
 test("werkmap: Bash-regels alleen als de opdracht in een app draait", () => {
   geweigerd(inWerkmap("Bash", { command: "cd app && git push origin main" }), "Rechtstreeks naar main");
   geweigerd(inWerkmap("Bash", { command: "git -C crm push origin main" }), "Rechtstreeks naar main");
-  geweigerd(inWerkmap("Bash", { command: "gh pr create --repo Klant/crm --title x" }), "--draft");
-  geweigerd(inWerkmap("Bash", { command: "gh api repos/Klant/crm/pulls -X POST -f title=x -f head=y -f base=main" }), "draft=true");
+  gewaarschuwd(inWerkmap("Bash", { command: "gh pr create --repo Klant/crm --title x" }), "--draft");
+  gewaarschuwd(inWerkmap("Bash", { command: "gh api repos/Klant/crm/pulls -X POST -f title=x -f head=y -f base=main" }), "draft=true");
   assert.deepEqual(inWerkmap("Bash", { command: "gh api repos/Klant/architectuur/pulls -X POST -f title=x -f head=y -f base=main" }), TOE, "de architectuur-repo is geen app");
-  geweigerd(inWerkmap("mcp__github__create_pull_request", { owner: "Klant", repo: "crm", title: "x", head: "y", base: "main" }), "draft: true");
+  gewaarschuwd(inWerkmap("mcp__github__create_pull_request", { owner: "Klant", repo: "crm", title: "x", head: "y", base: "main" }), "draft: true");
   assert.deepEqual(inWerkmap("mcp__github__create_pull_request", { owner: "Klant", repo: "crm", title: "x", head: "y", base: "main", draft: true }), TOE);
   assert.deepEqual(inWerkmap("mcp__github__create_pull_request", { owner: "Klant", repo: "architectuur", title: "x", head: "y", base: "main" }), TOE);
   geweigerd(inWerkmap("Bash", { command: "git push origin main" }, { cwd: `${PROJECT}/src` }), "Rechtstreeks naar main");
@@ -1041,7 +1076,7 @@ const MANIFEST_OPENBAAR = {
 
 test("openbare template: de bestanden van de template zijn even goed bewaakt, de servercode van het project niet", () => {
   const openbaar = (file_path, toolName = "Edit") => beoordeelTool({ projectmap: PROJECT, manifest: MANIFEST_OPENBAAR, toolName, toolInput: { file_path } });
-  for (const p of ["scripts/bouwen.mjs", "scripts/guard-server.mjs", ".github/workflows/uitrollen.yml", ".github/workflows/nieuw.yml", ".claude/stack-manifest.json", ".github/CODEOWNERS", "workers/app.ts", "src/entry.server.tsx", "src/lib/server/sessie.server.ts", "src/lib/server/veilig-pad.ts", "public/_headers"]) {
+  for (const p of ["scripts/bouwen.mjs", "scripts/guard-server.mjs", ".github/workflows/uitrollen.yml", ".claude/stack-manifest.json", ".github/CODEOWNERS", "workers/app.ts", "src/entry.server.tsx", "src/lib/server/sessie.server.ts", "src/lib/server/veilig-pad.ts", "public/_headers"]) {
     geweigerd(openbaar(p), `Bestand: ${p}`);
   }
   // Wat het manifest niet noemt, is van het project, ook onder src/ en workers/ (zoals guard:template het ook ziet).
