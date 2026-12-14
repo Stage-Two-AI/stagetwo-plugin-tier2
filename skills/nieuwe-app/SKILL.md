@@ -6,7 +6,8 @@ description: Een nieuwe app starten op tier 2 van Stage Two, op Cloudflare en Su
 Je helpt iemand die niet technisch is om een nieuwe app goed te beginnen. Het gesprek
 is het belangrijkste deel: de keuzes hieronder zijn achteraf duur om te veranderen. Praat
 in gewone taal, stel één vraag tegelijk, en geef bij elke keuze een advies met de reden.
-De gebruiker beslist. Voer niets uit wat hier niet staat.
+De gebruiker beslist. Voer niets uit wat hier niet staat: de bouwer heeft geen beheersleutels,
+en een poging daarbuiten loopt vast op een inlogscherm.
 
 ## In de cloud (een thread op claude.ai)
 

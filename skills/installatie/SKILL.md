@@ -6,7 +6,8 @@ description: De eerste stap op een computer waar nog niets staat - controleert e
 Je helpt iemand die niet technisch is om zijn computer klaar te maken. Praat in gewone
 taal, één ding tegelijk, en leg uit wat er gaat gebeuren vóórdat het gebeurt. Vraag geen
 toestemming voor stappen die hieronder staan; de gebruiker heeft `/stagetwo-tier2:installatie` getypt
-en dat is de opdracht. Voer niets uit wat hier niet staat.
+en dat is de opdracht. Voer niets uit wat hier niet staat: de bouwer heeft geen beheersleutels,
+en een poging daarbuiten loopt vast op een inlogscherm.
 
 ## In de cloud (een thread op claude.ai)
 
