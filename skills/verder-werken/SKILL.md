@@ -10,6 +10,17 @@ Hier staat bewust geen kopie van de tekst. De route is voor elke agent dezelfde,
 `docs/routes/` is de enige plek waar hij staat, zodat er nooit twee versies zijn die
 uit elkaar lopen. Deze skill is alleen de aansluiting voor Claude Code.
 
+## Werk je niet in Claude Code?
+
+Leest een ander programma deze skill (bijvoorbeeld Codex), dan gelden dezelfde stappen. Waar
+hieronder gereedschap van Claude staat (het paneel, Claude in Chrome, een koppeling in
+claude.ai), gebruik je wat je programma zelf heeft; `${CLAUDE_SKILL_DIR}` is de map van deze
+skill. De bewaker van de plugin is een onderdeel van Claude Code en draait daar niet. Doe wat
+hij anders bewaakt dan zelf: draai `pnpm check` voor elke push, open een pull request als
+concept, push nooit naar `main` en niet met `--force`, en wijzig geen bestanden van de
+template (die staan in `.claude/stack-manifest.json`). De Kwaliteitspoort op GitHub geldt voor
+iedereen en blijft het vangnet.
+
 ## Start je boven de apps?
 
 Bouwers starten vaak in de map waarin hun apps staan (de werkmap), niet in de map van één app.
@@ -44,8 +55,8 @@ Template-versie 21 en nieuwer; bij een oudere versie geldt wat in de route van d
   (nog) geen logboek.
 
 - **Een PR begint als concept** (`gh pr create --draft`), ook als er een migratie in zit. Dan
-  draaien alleen de snelle checks en wordt de preview bijgewerkt. De hook van de plugin weigert
-  `gh pr create` zonder `--draft`. Push per afgerond stukje, niet per kleine wijziging, en
+  draaien alleen de snelle checks en wordt de preview bijgewerkt. De hook van de plugin waarschuwt
+  bij `gh pr create` zonder `--draft`. Push per afgerond stukje, niet per kleine wijziging, en
   draai vóór elke push `pnpm check`.
   **In de cloud** (een thread op claude.ai) werkt `gh pr` niet. Open de pull request daar met
   `gh api repos/<eigenaar>/<naam>/pulls -X POST -f title="..." -f head=<branch> -f base=main -F body=@<bestand> -F draft=true`,
@@ -76,11 +87,13 @@ Template-versie 21 en nieuwer; bij een oudere versie geldt wat in de route van d
   account in, en dat kan hij open laten staan. Daar krijgt hij een apart testaccount; de
   eerste keer moet iemand hem daar een rol geven. Wil je zelf in de Cloudflare-preview kijken en
   zie je het inlogscherm van Access, vraag de gebruiker dan één keer in te loggen in de browser
-  waarmee jij kijkt (in de Claude-app bijvoorbeeld het paneel, anders Claude in Chrome).
+  waarmee jij kijkt (in de Claude-app het paneel of Claude in Chrome; in een ander programma de browser die
+  het meelevert).
 - **Een fout uit productie?** Kijk eerst in Sentry, via de koppeling Sentry in claude.ai. Staat
   die niet aan, zeg dan dat wie de Sentry-login van het bedrijf heeft (in de projectfase Stage
   Two, daarna de owner) hem in claude.ai aanzet onder Instellingen, Connectors, Sentry, en vraag
-  de gebruiker intussen de foutmelding of een schermafbeelding.
+  de gebruiker intussen de foutmelding of een schermafbeelding. Heeft je programma geen
+  koppeling met Sentry, vraag dan meteen om de foutmelding of een schermafbeelding.
 - **Het testadres.** Draai één keer per app
   `node "${CLAUDE_SKILL_DIR}/scripts/testmail.mjs"`. Geeft dat `leeg`, vraag dan naar welk
   adres de testmails van deze app mogen (stel het adres van de gebruiker voor), zet het met
