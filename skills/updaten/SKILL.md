@@ -86,7 +86,11 @@ Lukt dat (ook "already up to date" is goed), onthoud dan of er een nieuwe versie
 binnengekomen: die werkt pas na het opnieuw openen van de app of na `/reload-plugins` (zie
 deel 6). Bestaat het
 commando `claude` hier niet, sla dit dan over: met de instelling hierboven werkt de
-plugin zichzelf bij, kort nadat de app de volgende keer gestart is.
+plugin zichzelf bij, kort nadat de app de volgende keer gestart is. Werk je in een ander
+programma dan Claude Code (bijvoorbeeld Codex), dan is er geen plugin om bij te werken en
+geen automatisch bijwerken: de skills komen dan uit een kopie van de plugin of een verwijzing
+ernaar. Zeg in één zin dat je deze stap overslaat, en werk die kopie bij zoals hij is
+neergezet (bijvoorbeeld `git pull` in die map). De rest van deze skill werkt gewoon.
 
 ## Deel 2: de programma's op deze computer
 
