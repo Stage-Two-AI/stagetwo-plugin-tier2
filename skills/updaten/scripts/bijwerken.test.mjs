@@ -1231,7 +1231,7 @@ test("veld template: null, een lijst, een getal of een lege tekst telt nooit als
 });
 
 test("veld template weggehaald uit een app met react-router.config.ts: stoppen met uitleg, niet bijwerken met de gewone template", () => {
-  const app = metManifest({ ...openbareAppBestanden(), "react-router.config.ts": "export default {};\n" }, (m) => { delete m.template; });
+  const app = metManifest({ ...openbareAppBestanden(), "react-router.config.ts": "export default {};\n" }, (m) => { delete m.template; m.variant = "cloudflare"; });
   const w = wereld({ app });
   try {
     const r = w.draai(["--json", "--droogloop"]);
@@ -1250,7 +1250,7 @@ test("veld template weggehaald uit een app met react-router.config.ts: stoppen m
   }
 });
 
-test("formaat 1 met template app-template-tier2-openbaar (de huidige stand van de template-branch) blijft werken", () => {
+test("formaat 1 met template app-template-tier2-openbaar blijft werken", () => {
   const w = wereld({ app: metManifest(openbareAppBestanden(), (m) => { m.manifestFormaat = 1; }) });
   try {
     const d = w.draai(["--json", "--droogloop"], { STACK_TEMPLATE_REPO: w.openbaar });
@@ -1319,14 +1319,14 @@ test("variant cloudflare-openbaar: de app gaat met zijn eigen template, gewoon e
   }
 });
 
-test("variant cloudflare-openbaar: de tussenstand (variant cloudflare met template openbaar) en de nieuwe variant werken met elkaar", () => {
-  // Een app op de tussenstand, bijgewerkt met een template die al de nieuwe variant heeft: krijgt de nieuwe variant.
+test("variant cloudflare-openbaar: een app op formaat 1 en een template op formaat 2 werken met elkaar, en omgekeerd", () => {
+  // Een app op formaat 1, bijgewerkt met een template op formaat 2: krijgt het manifest van de template.
   const w = wereld({ app: openbareAppBestanden() });
   const nieuw = maakTemplateRepo(w.wortel, { extraManifest: NIEUWE_VARIANT, naam: "template-openbaar-nieuw" });
   try {
     const d = w.draai(["--json", "--droogloop"], { STACK_TEMPLATE_REPO: nieuw });
     assert.equal(d.status, "klaar", d.reden);
-    // In deze test heeft de template ook op versie 8 al de nieuwe variant, dus het manifest van de
+    // In deze test heeft de template ook op versie 8 al formaat 2, dus het manifest van de
     // app wijkt af van stack-v8 en telt als lokaal aangepast; de bouwer kiest dan de template.
     assert.ok(d.overgeslagen.some((o) => o.pad === ".claude/stack-manifest.json"), JSON.stringify(d.overgeslagen));
     const r = w.draai(["--json", "--werkmap", d.werkmap, "--los-op", ".claude/stack-manifest.json", "template"], { STACK_TEMPLATE_REPO: nieuw });
@@ -1335,7 +1335,7 @@ test("variant cloudflare-openbaar: de tussenstand (variant cloudflare met templa
   } finally {
     w.opruimen();
   }
-  // Een app met de nieuwe variant en een template die nog op de tussenstand staat (w.openbaar).
+  // Een app op formaat 2 en een template die nog op formaat 1 staat (w.openbaar).
   const t = wereld({ app: nieuweApp() });
   try {
     const d = t.draai(["--json", "--droogloop"], { STACK_TEMPLATE_REPO: t.openbaar });
@@ -1377,7 +1377,7 @@ test("variant cloudflare-openbaar: --template-ref vergelijkt de branch met de ap
     const goed = w.draai(["--droogloop", "--template-ref", "uitgave/9"], { STACK_TEMPLATE_REPO: nieuw });
     assert.equal(goed.status, "klaar", goed.reden);
     w.draai(["--werkmap", goed.werkmap]);
-    // Ook een branch op de tussenstand (variant cloudflare met template openbaar).
+    // Ook een branch op formaat 1 (w.openbaar).
     git(w.klant.origin, "branch", "-D", "stack-proef/v9");
     const tussen = w.draai(["--droogloop", "--template-ref", "uitgave/9"], { STACK_TEMPLATE_REPO: w.openbaar });
     assert.equal(tussen.status, "klaar", tussen.reden);

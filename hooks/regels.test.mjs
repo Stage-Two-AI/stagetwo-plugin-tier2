@@ -1048,7 +1048,7 @@ test("hook: een map zonder manifest en zonder apps eronder blijft stil", () => {
 const MANIFEST_OPENBAAR = {
   manifestFormaat: 1,
   stackVersion: 43,
-  variant: "cloudflare",
+  variant: "cloudflare-openbaar",
   template: "app-template-tier2-openbaar",
   vanDeTemplate: {
     vervangen: [
