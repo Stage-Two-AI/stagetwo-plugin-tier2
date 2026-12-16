@@ -130,7 +130,7 @@ test("overzicht: een app met variant cloudflare-openbaar telt mee bij zijn eigen
 });
 
 test("overzicht: een app van de openbare template meet zich aan die template; zonder die template in de levering niet achter, met een reden", () => {
-  const OPENBAAR_MANIFEST = { ...CLOUDFLARE_MANIFEST, template: "app-template-tier2-openbaar" };
+  const OPENBAAR_MANIFEST = { ...CLOUDFLARE_MANIFEST, variant: "cloudflare-openbaar", template: "app-template-tier2-openbaar" };
   const gh = {
     "repo list": {
       stdout: [
@@ -145,7 +145,7 @@ test("overzicht: een app van de openbare template meet zich aan die template; zo
     "GET pulls": { stdout: [] },
   };
   const met = overzichtWereld(gh, {
-    levering: ({ wortel, template }) => ({ plugin: "klant/p", template, templateOpenbaar: maakTemplateRepo(wortel, { tagV9: false, extraManifest: { template: "app-template-tier2-openbaar" }, naam: "openbaar" }) }),
+    levering: ({ wortel, template }) => ({ plugin: "klant/p", template, templateOpenbaar: maakTemplateRepo(wortel, { tagV9: false, extraManifest: { variant: "cloudflare-openbaar", template: "app-template-tier2-openbaar" }, naam: "openbaar" }) }),
   });
   try {
     const r = met.draai(["--json", "--eigenaar", "klant"]);

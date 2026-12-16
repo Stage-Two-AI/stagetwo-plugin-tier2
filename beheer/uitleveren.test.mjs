@@ -497,7 +497,7 @@ test("leveringVoor: met openbaar een derde repo; zonder precies de twee van vers
   });
 });
 
-const MANIFEST_OPENBAAR = `${JSON.stringify({ variant: "cloudflare", manifestFormaat: 2, template: "app-template-tier2-openbaar" }, null, 2)}\n`;
+const MANIFEST_OPENBAAR = `${JSON.stringify({ variant: "cloudflare-openbaar", manifestFormaat: 2, template: "app-template-tier2-openbaar" }, null, 2)}\n`;
 
 /** Een wereld met plugin (v26.0.0), gewone template (stack-v1 en stack-v2) en openbare template (stack-v2). */
 function openbareWereld(map, { klantRepo = true } = {}) {
